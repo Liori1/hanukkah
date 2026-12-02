@@ -1,0 +1,35 @@
+name: Deploy Firebase rules
+on:
+  push:
+    branches: [main]
+    paths: [firebase/database.rules.json, .github/workflows/firebase-rules.yml]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy rules
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          DB_URL: https://hanukka-game-default-rtdb.europe-west1.firebasedatabase.app
+        run: |
+          pip install -q google-auth requests
+          python3 - <<'PY'
+          import os, json, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+          email = os.environ["ADMIN_EMAIL"].strip()
+          assert email, "ADMIN_EMAIL secret is missing"
+          rules = open("firebase/database.rules.json").read().replace("__ADMIN_EMAIL__", email)
+          json.loads(rules)
+          cred = service_account.Credentials.from_service_account_info(
+              json.loads(os.environ["FIREBASE_SA"]),
+              scopes=["https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/userinfo.email"])
+          cred.refresh(Request())
+          r = requests.put(os.environ["DB_URL"] + "/.settings/rules.json",
+                           headers={"Authorization": "Bearer " + cred.token}, data=rules.encode())
+          print(r.status_code, r.text[:300])
+          r.raise_for_status()
+          PY
